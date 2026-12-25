@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Car Radar</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<body style="margin:0">
+<div id="map" style="height:100vh"></div>
+<script>
+  const TOPIC = "carradar/demo-7f3k9/car1";   // must match the sketch
+
+  const map = L.map("map").setView([12.9716, 77.5946], 15);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    { attribution: "© OpenStreetMap" }).addTo(map);
+
+  const car = L.circleMarker([12.9716, 77.5946], { radius: 10 }).addTo(map);
+  car.bindTooltip("Waiting...", { permanent: true });
+  const trail = L.polyline([], { weight: 4 }).addTo(map);
+  let last = null, lastTime = 0;
+
+  const client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
+  client.on("connect", () => client.subscribe(TOPIC));
+
+  client.on("message", (t, m) => {
+    const p = JSON.parse(m);
+    const danger = p.status === "IMPACT" || p.status === "THEFT";
+    car.setLatLng([p.lat, p.lon]);
+    car.setStyle({ color: danger ? "red" : "blue" });
+
+    const now = Date.now();
+    let speed = 0;
+    if (last) {
+      const metres = map.distance(last, [p.lat, p.lon]);
+      const seconds = (now - lastTime) / 1000;
+      if (seconds > 1) speed = metres / seconds * 3.6;   // km/h
+    }
+    last = [p.lat, p.lon];
+    lastTime = now;
+    trail.addLatLng(last);
+
+    car.setTooltipContent(p.status + " | " + speed.toFixed(0) + " km/h");
+    map.panTo(last);
+  });
+</script>
